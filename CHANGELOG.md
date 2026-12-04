@@ -2,6 +2,12 @@
 
 Wszystkie istotne zmiany w Afisza Time Tracker. Najnowsza wersja na górze.
 
+## [2.7.4] - 2026-12-04
+
+### Raport PDF
+
+- Z raportu usunięto sekcje „Statusy zadań” i „Zlecający”. Po kartach podsumowania od razu zaczyna się lista zadań. Status i zlecający dalej są przy każdym zadaniu w tabeli.
+
 ## [2.7.3] - 2026-12-04
 
 ### Raport PDF

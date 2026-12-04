@@ -1,8 +1,8 @@
 /**
  * Raport miesięczny PDF — jasny, do druku i wysłania klientowi.
  *
- * Układ: nagłówek (klient, miesiąc) → podsumowanie (godziny, dni, zadania, kwota, statusy,
- * zlecający) → szczegóły pogrupowane po dniach → stopka „Strona X z Y” na każdej stronie.
+ * Układ: nagłówek (klient, miesiąc) → podsumowanie (godziny, dni, zadania, kwota)
+ * → szczegóły pogrupowane po dniach → stopka „Strona X z Y” na każdej stronie.
  * Puste dni są pomijane, opisy zadań nie są ucinane (zawijają się).
  *
  * Ładowane dynamicznie (jsPDF + czcionka ~1 MB) dopiero po kliknięciu „Generuj PDF”.
@@ -13,7 +13,6 @@ import type { Task, TaskStatus } from '@/components/tasks/types';
 import { assetUrl } from '@/lib/apiBase';
 import { DAY_NAMES, MONTH_NAMES, toMinutes } from '@/lib/tasks';
 import {
-  STATUS_ORDER,
   buildReportSummary,
   formatHours,
   formatMoney,
@@ -402,72 +401,7 @@ export async function generateWorkReport(input: WorkReportInput): Promise<void> 
     text(card.value, cx + 4, y + 14.5, { size: card.value.length > 11 ? 14 : 17, display: true });
     text(card.sub, cx + 4, y + 19.5, { size: 7, c: C.muted });
   });
-  y += cardH + 9;
-
-  // ── Podsumowanie: statusy + zlecający ─────────────────────────────────────
-  const colW = (CONTENT_W - 10) / 2;
-  const blockTop = y;
-
-  text('Statusy zadań', M, y, { size: 10.5, display: true });
-  let by = y + 4;
-  if (summary.taskCount > 0) {
-    let bx = M;
-    for (const s of STATUS_ORDER) {
-      const n = summary.byStatus[s];
-      if (!n) continue;
-      const w = (n / summary.taskCount) * colW;
-      fill(STATUS_COLOR[s]);
-      doc.rect(bx, by, w, 2.6, 'F');
-      bx += w;
-    }
-  }
-  by += 8;
-  STATUS_ORDER.forEach((s, i) => {
-    const col = i % 2;
-    const row = Math.floor(i / 2);
-    const lx = M + col * (colW / 2);
-    const ly = by + row * 5.5;
-    fill(STATUS_COLOR[s]);
-    doc.circle(lx + 1.2, ly - 1.1, 1.1, 'F');
-    text(s.charAt(0).toUpperCase() + s.slice(1), lx + 4, ly, { size: 8.5, c: C.navy });
-    text(String(summary.byStatus[s]), lx + colW / 2 - 6, ly, {
-      size: 8.5,
-      bold: true,
-      align: 'right',
-    });
-  });
-  const statusBottom = by + Math.ceil(STATUS_ORDER.length / 2) * 5.5;
-
-  const ax = M + colW + 10;
-  text('Zlecający', ax, blockTop, { size: 10.5, display: true });
-  let ay = blockTop + 7;
-  const top = summary.byAssigner.slice(0, 5);
-  if (top.length === 0) {
-    text('Brak przypisanych osób.', ax, ay, { size: 8.5, c: C.muted });
-    ay += 5.5;
-  }
-  const maxMin = Math.max(1, ...top.map((a) => a.minutes));
-  for (const a of top) {
-    text(a.name, ax, ay, { size: 8.5, c: C.navy, maxWidth: colW - 34 });
-    text(`${formatHours(a.minutes)}  ·  ${a.tasks} zad.`, ax + colW, ay, {
-      size: 8.5,
-      align: 'right',
-    });
-    fill(C.paper);
-    doc.rect(ax, ay + 1.3, colW, 1, 'F');
-    fill(C.peach);
-    doc.rect(ax, ay + 1.3, (a.minutes / maxMin) * colW, 1, 'F');
-    ay += 6.5;
-  }
-  if (summary.byAssigner.length > top.length) {
-    text(`+ ${summary.byAssigner.length - top.length} kolejnych osób`, ax, ay, {
-      size: 7.5,
-      c: C.muted,
-    });
-    ay += 5;
-  }
-
-  y = Math.max(statusBottom, ay) + 6;
+  y += cardH + 10;
 
   // ── Szczegóły ─────────────────────────────────────────────────────────────
   text('Szczegóły', M, y, { size: 13, display: true });
