@@ -2,6 +2,12 @@
 
 Wszystkie istotne zmiany w Afisza Time Tracker. Najnowsza wersja na górze.
 
+## [2.7.3] - 2026-12-04
+
+### Raport PDF
+
+- Wpisy pisane cyrylicą (np. po ukraińsku lub rosyjsku) są widoczne w raporcie PDF. Wcześniej w ich miejscu zostawało puste miejsce. Dotyczy opisów zadań, zlecających i nazwy klienta.
+
 ## [2.7.2] - 2026-11-11
 
 ### Bezpieczeństwo

@@ -25,6 +25,9 @@ import { DEFAULT_VAT_RATE, hasVat, splitAmount, visibleAmounts, type RateBasis }
 import figtreeRegularUrl from '@/assets/fonts/Figtree-Regular.ttf?url';
 import figtreeSemiBoldUrl from '@/assets/fonts/Figtree-SemiBold.ttf?url';
 import bricolageBoldUrl from '@/assets/fonts/BricolageGrotesque-Bold.ttf?url';
+import onestRegularUrl from '@/assets/fonts/Onest-Regular.ttf?url';
+import onestSemiBoldUrl from '@/assets/fonts/Onest-SemiBold.ttf?url';
+import onestBoldUrl from '@/assets/fonts/Onest-Bold.ttf?url';
 
 type RGB = [number, number, number];
 
@@ -44,17 +47,37 @@ function toBase64(buf: ArrayBuffer): string {
   return btoa(bin);
 }
 
+/** Cyrylica (+ uzupełnienie) — Figtree i Bricolage jej nie mają, a jsPDF nie ma fallbacku czcionek. */
+const CYRILLIC = /[\u0400-\u052F]/;
+export const hasCyrillic = (s: string) => CYRILLIC.test(s);
+
 /**
  * Prawdziwe pliki TTF (statyczne — jsPDF nie obsługuje czcionek zmiennych), Google Fonts, licencja OFL.
  * Pogrubienie to osobny krój, a nie „malowanie” obrysem — stąd ostre litery w każdym powiększeniu.
  * Gdy pobranie się nie uda, zapasowo Roboto Regular (ma polskie znaki).
  */
-async function loadFonts(): Promise<PdfFont[]> {
+async function loadFonts(withCyrillic: boolean): Promise<PdfFont[]> {
   const fetchFont = async (url: string) => {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`font ${res.status}`);
     return toBase64(await res.arrayBuffer());
   };
+  // Onest (OFL, Google Fonts; statyczne instancje 400/600/700, podzbiór łacina + cyrylica) —
+  // zapasowa czcionka dla tekstów z cyrylicą. Pobierana tylko, gdy raport ją zawiera.
+  const cyrillic: Promise<PdfFont[]> = withCyrillic
+    ? Promise.all([
+        fetchFont(onestRegularUrl),
+        fetchFont(onestSemiBoldUrl),
+        fetchFont(onestBoldUrl),
+      ]).then(
+        ([regular, semibold, bold]): PdfFont[] => [
+          { file: 'Onest-Regular.ttf', family: 'Onest', style: 'normal', base64: regular },
+          { file: 'Onest-SemiBold.ttf', family: 'Onest', style: 'bold', base64: semibold },
+          { file: 'Onest-Bold.ttf', family: 'OnestDisplay', style: 'bold', base64: bold },
+        ],
+        () => [], // bez Onest zostaje Roboto (niżej) albo brak cyrylicy
+      )
+    : Promise.resolve([]);
   try {
     const [regular, semibold, bricolage] = await Promise.all([
       fetchFont(figtreeRegularUrl),
@@ -72,7 +95,7 @@ async function loadFonts(): Promise<PdfFont[]> {
         style: 'bold',
         base64: bricolage,
       });
-    return list;
+    return [...list, ...(await cyrillic)];
   } catch {
     const { robotoFontBase64, robotoFontName } = await import('@/lib/roboto-font');
     return [
@@ -178,11 +201,23 @@ function toPng(img: HTMLImageElement): { data: string; ratio: number } | null {
   }
 }
 
+/** Czy w raporcie jest cyrylica (nazwa klienta, opisy, zlecający) — wtedy dociągamy Onest. */
+function reportHasCyrillic(input: WorkReportInput): boolean {
+  if (hasCyrillic(input.clientName ?? '')) return true;
+  return Object.values(input.daysData).some((d) =>
+    d?.tasks?.some(
+      (t) =>
+        hasCyrillic(t.text ?? '') ||
+        (Array.isArray(t.assignedBy) && t.assignedBy.some((a) => hasCyrillic(String(a)))),
+    ),
+  );
+}
+
 export async function generateWorkReport(input: WorkReportInput): Promise<void> {
   const [{ jsPDF }, { default: autoTable }, fonts] = await Promise.all([
     import('jspdf'),
     import('jspdf-autotable'),
-    loadFonts(),
+    loadFonts(reportHasCyrillic(input)),
   ]);
 
   const summary = buildReportSummary(input.days, input.daysData, (d) => format(d, 'yyyy-MM-dd'));
@@ -206,6 +241,9 @@ export async function generateWorkReport(input: WorkReportInput): Promise<void> 
   // Czcionki aplikacji: Figtree (tekst, regular + semibold jako „bold”), Bricolage Grotesque (tytuły).
   let font = 'helvetica';
   let display = 'helvetica';
+  /** Czcionki dla tekstów z cyrylicą (Onest); bez niej — zwykłe. */
+  let cyrFont = 'helvetica';
+  let cyrDisplay = 'helvetica';
   /** Nowy dokument A4 z czcionkami (używany też do przebiegu próbnego tabeli). */
   const makeDoc = () => {
     const d = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
@@ -216,6 +254,9 @@ export async function generateWorkReport(input: WorkReportInput): Promise<void> 
       }
       font = 'Figtree';
       display = fonts.some((f) => f.family === 'Bricolage') ? 'Bricolage' : 'Figtree';
+      const onest = fonts.some((f) => f.family === 'Onest');
+      cyrFont = onest ? 'Onest' : font;
+      cyrDisplay = fonts.some((f) => f.family === 'OnestDisplay') ? 'OnestDisplay' : cyrFont;
     } catch {
       /* zostaje helvetica (bez polskich znaków diakrytycznych) */
     }
@@ -249,7 +290,11 @@ export async function generateWorkReport(input: WorkReportInput): Promise<void> 
       maxWidth?: number;
     } = {},
   ) => {
-    doc.setFont(o.display ? display : font, o.display || o.bold ? 'bold' : 'normal');
+    const cyr = hasCyrillic(s);
+    doc.setFont(
+      o.display ? (cyr ? cyrDisplay : display) : cyr ? cyrFont : font,
+      o.display || o.bold ? 'bold' : 'normal',
+    );
     doc.setFontSize(o.size ?? 9);
     color(o.c ?? C.ink);
     doc.text(s, x, y, { align: o.align ?? 'left', maxWidth: o.maxWidth });
@@ -578,6 +623,8 @@ export async function generateWorkReport(input: WorkReportInput): Promise<void> 
           if (data.column.index === 4) data.cell.styles.halign = 'right';
         }
         if (data.section === 'body' && data.cell.raw?.bold) data.cell.styles.fontStyle = 'bold';
+        // Komórka z cyrylicą → Onest (szerokości i zawijanie liczone już tą czcionką).
+        if (data.cell.text.some((t: string) => hasCyrillic(t))) data.cell.styles.font = cyrFont;
       },
       didDrawCell: (data: any) => onCell?.(data),
     });
@@ -674,7 +721,7 @@ export async function generateWorkReport(input: WorkReportInput): Promise<void> 
   }
 
   const safe = client
-    .replace(/[^a-zA-Z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ\s-]/g, '')
+    .replace(/[^a-zA-Z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ\u0400-\u052F\s-]/g, '')
     .trim()
     .replace(/\s+/g, '-')
     .toLowerCase()
